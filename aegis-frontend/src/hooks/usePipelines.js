@@ -6,7 +6,8 @@ function toViewModel(pipeline) {
   const startedAt = pipeline.started_at || pipeline.created_at;
   let started = "Not started";
   if (startedAt) {
-    const date = new Date(startedAt);
+    const normalized = /(Z|[+-]\d{2}:\d{2})$/.test(startedAt) ? startedAt : `${startedAt}Z`;
+    const date = new Date(normalized);
     if (!Number.isNaN(date.getTime())) started = formatDistanceToNow(date, { addSuffix: true });
   }
   return {

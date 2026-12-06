@@ -144,24 +144,55 @@ class TransformAgent(BaseAgent):
             raise
         except Exception as exc:
             logger.warning("transform_llm_fallback", agent=self.name, error=str(exc))
-            request = context["transformation_request"].lower()
+            request = context["transformation_request"].lower().strip()
             if "groupby" in request or "group by" in request:
                 group_match = re.search(r"(?:groupby|group by)\s+([a-zA-Z_][\w]*)", request)
-                sum_match = re.search(r"sum\s+([a-zA-Z_][\w]*)", request)
+                agg_match = re.search(r"(sum|mean|avg|average|min|max|count|nunique)\s+([a-zA-Z_][\w]*)", request)
                 group_col = group_match.group(1) if group_match else "category"
-                sum_col = sum_match.group(1) if sum_match else "amount"
-                if group_col not in schema or sum_col not in schema:
+                agg_op = agg_match.group(1) if agg_match else "sum"
+                if agg_op in {"avg", "average"}:
+                    agg_op = "mean"
+                agg_col = agg_match.group(2) if agg_match else "amount"
+                if group_col not in schema or agg_col not in schema:
                     raise ValidationError("Fallback transformation refers to missing columns") from exc
                 return {
-                    "plan": {"operations": [{"op": "groupby_agg", "group_by": [group_col], "aggregations": {sum_col: "sum"}}]},
-                    "explanation": f"Grouped rows by {group_col} and summed {sum_col}.",
-                    "output_columns": [group_col, sum_col],
+                    "plan": {"operations": [{"op": "groupby_agg", "group_by": [group_col], "aggregations": {agg_col: agg_op}}]},
+                    "explanation": f"Grouped rows by {group_col} and computed {agg_op} of {agg_col}.",
+                    "output_columns": [group_col, agg_col],
                 }
             if "drop duplicate" in request or "remove duplicate" in request or "deduplicate" in request:
                 return {
                     "plan": {"operations": [{"op": "drop_duplicates"}]},
                     "explanation": "Removed exact duplicate rows using the deterministic fallback.",
                     "output_columns": list(schema),
+                }
+            fill_match = re.search(r"(?:fill\s+missing|fillna|fill\s+nulls?)\s+(?:in\s+)?([a-zA-Z_][\w]*)\s+(?:with|as)\s+([^\s,;]+)", request)
+            if fill_match:
+                col, raw_val = fill_match.group(1), fill_match.group(2)
+                if col not in schema:
+                    raise ValidationError("Fallback transformation refers to missing columns") from exc
+                val: Any = raw_val
+                try:
+                    val = int(raw_val)
+                except ValueError:
+                    try:
+                        val = float(raw_val)
+                    except ValueError:
+                        val = raw_val.strip("'\"")
+                return {
+                    "plan": {"operations": [{"op": "fillna", "columns": [col], "value": val}]},
+                    "explanation": f"Filled missing values in {col} with {val}.",
+                    "output_columns": list(schema),
+                }
+            drop_col_match = re.search(r"drop\s+columns?\s+([a-zA-Z_][\w,\s]*)", request)
+            if drop_col_match:
+                cols = [c.strip() for c in re.split(r"[,\s]+", drop_col_match.group(1)) if c.strip() and c.strip() != "and"]
+                if not cols or any(col not in schema for col in cols):
+                    raise ValidationError("Fallback transformation refers to missing columns") from exc
+                return {
+                    "plan": {"operations": [{"op": "drop_columns", "columns": cols}]},
+                    "explanation": f"Dropped columns {', '.join(cols)}.",
+                    "output_columns": [col for col in schema if col not in cols],
                 }
             if "copy unchanged" in request or "no transformation" in request or "leave unchanged" in request:
                 return {

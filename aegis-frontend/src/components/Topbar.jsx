@@ -2,14 +2,14 @@ import { Bell, LogOut, Menu, Plus } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
 
-export default function Topbar({ title }) {
+export default function Topbar({ title, onMenuClick }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const handleLogout = () => { logout(); navigate("/login"); };
   return (
     <header className="sticky top-0 z-20 border-b border-aegis-border bg-aegis-bg/75 px-4 py-4 backdrop-blur-xl md:px-6">
       <div className="flex flex-wrap items-center gap-3">
-        <button className="ghost-button px-3 xl:hidden" aria-label="Open navigation"><Menu className="h-4 w-4" /></button>
+        <button type="button" onClick={onMenuClick} className="ghost-button px-3 xl:hidden" aria-label="Open navigation"><Menu className="h-4 w-4" /></button>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-xl font-bold text-white md:text-2xl">{title}</h1>
           <div className="mt-1 inline-flex items-center gap-2 rounded-full border border-aegis-green/30 bg-aegis-green/10 px-3 py-1 text-xs font-semibold text-aegis-green">

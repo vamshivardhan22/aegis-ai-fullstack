@@ -1,17 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import api from "../lib/api.js";
-
-const fallbackAgents = [
-  { name: "Ingestion Sentinel", type: "ingestion", status: "running", tasks: 342, success: 339, failed: 3, progress: 72 },
-  { name: "Schema Mapper", type: "schema", status: "idle", tasks: 218, success: 216, failed: 2 },
-  { name: "Quality Guardian", type: "quality", status: "running", tasks: 411, success: 407, failed: 4, progress: 48 },
-  { name: "Feature Smith", type: "features", status: "idle", tasks: 187, success: 185, failed: 2 },
-  { name: "Model Runner", type: "ml", status: "running", tasks: 96, success: 95, failed: 1, progress: 81 },
-  { name: "Deployment Watch", type: "deploy", status: "idle", tasks: 72, success: 72, failed: 0 }
-];
+import api, { executeAgentAction } from "../lib/api.js";
 
 export function useAgents() {
-  const [agents, setAgents] = useState(fallbackAgents);
+  const [agents, setAgents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -19,11 +10,16 @@ export function useAgents() {
     setLoading(true);
     try {
       const { data } = await api.get("/agents/");
-      setAgents(Array.isArray(data) ? data : data.agents || fallbackAgents);
+      if (Array.isArray(data?.agents)) {
+        setAgents(data.agents);
+      } else if (Array.isArray(data?.agent_types)) {
+        setAgents(data.agent_types.map((type) => ({ type, name: type, status: "idle", tasks: 0, success: 0, failed: 0 })));
+      } else {
+        setAgents([]);
+      }
       setError("");
     } catch (err) {
-      setError(err.message);
-      setAgents(fallbackAgents);
+      setError(err.response?.data?.detail || err.message || "Unable to load agents.");
     } finally {
       setLoading(false);
     }
@@ -31,12 +27,12 @@ export function useAgents() {
 
   useEffect(() => {
     refresh();
-    const timer = setInterval(refresh, 5000);
+    const timer = setInterval(refresh, 15000);
     return () => clearInterval(timer);
   }, [refresh]);
 
   const executeAgent = async (type, context = {}) => {
-    const { data } = await api.post(`/agents/${type}/execute`, context);
+    const data = await executeAgentAction(type, context);
     await refresh();
     return data;
   };

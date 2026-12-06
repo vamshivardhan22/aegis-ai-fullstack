@@ -47,6 +47,9 @@ async def pending_approvals(
             "dataset_id": item.dataset_id,
             "current_state": item.current_state,
             "error_message": item.error_message,
+            "pii_columns": (item.checkpoint_data or {}).get("pii_columns", {}),
+            "quality_score": (item.checkpoint_data or {}).get("quality_score"),
+            "candidate_artifact": (item.checkpoint_data or {}).get("candidate_artifact"),
         } for item in result.scalars().all()
     ]}
 

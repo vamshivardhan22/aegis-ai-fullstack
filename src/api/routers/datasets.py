@@ -203,8 +203,13 @@ async def list_datasets(
             "row_count": item.row_count,
             "column_count": item.column_count,
             "quality_score": item.quality_score,
+            "schema": item.schema_json or {},
+            "bronze_path": item.bronze_path,
+            "silver_path": item.silver_path,
+            "gold_path": item.gold_path,
             "has_bronze_artifact": bool(item.bronze_path),
             "has_csv_artifact": bool(item.bronze_path or item.silver_path or item.gold_path),
+            "created_at": item.created_at.isoformat() if item.created_at else None,
         } for item in datasets
     ]}
 

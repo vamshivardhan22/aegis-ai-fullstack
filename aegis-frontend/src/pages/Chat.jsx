@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import ChatMessage from "../components/ChatMessage.jsx";
 import { useChat } from "../hooks/useChat.js";
 
-const prompts = ["Why did pipeline 14 fail?", "Show datasets with missing values", "What is model accuracy?"];
+const prompts = ["What datasets are available?", "What is the quality score?", "What is model accuracy?", "Are there any open alerts?"];
 
 export default function Chat() {
   const { messages, loading, error, sendMessage } = useChat();

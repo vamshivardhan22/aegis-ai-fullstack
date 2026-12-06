@@ -22,7 +22,6 @@ export default function ApprovalCard({ approval, onApprove, onReject }) {
       <pre className="mt-4 overflow-auto rounded-button border border-aegis-border bg-aegis-bg/80 p-4 text-xs leading-6 text-aegis-muted">{approval.impact}</pre>
       <div className="mt-4 flex flex-wrap gap-3">
         <button onClick={() => action(onApprove)} className="inline-flex items-center gap-2 rounded-button bg-aegis-green px-4 py-2 text-sm font-semibold text-aegis-bg"><Check className="h-4 w-4" /> Approve</button>
-        <button onClick={() => onModify(approval.id)} className="ghost-button"><Edit3 className="h-4 w-4" /> Modify</button>
         <button onClick={() => action(onReject)} className="inline-flex items-center gap-2 rounded-button bg-aegis-red px-4 py-2 text-sm font-semibold text-white"><X className="h-4 w-4" /> Reject</button>
       </div>
     </div>

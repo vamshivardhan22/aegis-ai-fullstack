@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: aegis-dataops
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: AEGIS_ENV
+        value: development
+      - key: AEGIS_DB_URL
+        value: sqlite+aiosqlite:///./aegis.db
+      - key: AEGIS_STORAGE_BACKEND
+        value: local
+      - key: AEGIS_LOCAL_STORAGE_PATH
+        value: ./data
+      - key: AEGIS_LLM_PROVIDER
+        value: local
+      - key: AEGIS_EMBEDDING_PROVIDER
+        value: local
+      - key: AEGIS_SECRET_KEY
+        generateValue: true

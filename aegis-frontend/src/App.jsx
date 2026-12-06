@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Sidebar from "./components/Sidebar.jsx";
 import Topbar from "./components/Topbar.jsx";
@@ -7,6 +8,7 @@ import Agents from "./pages/Agents.jsx";
 import Approvals from "./pages/Approvals.jsx";
 import Chat from "./pages/Chat.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
+import Landing from "./pages/Landing.jsx";
 import Lineage from "./pages/Lineage.jsx";
 import Login from "./pages/Login.jsx";
 import Monitoring from "./pages/Monitoring.jsx";
@@ -34,15 +36,23 @@ function PublicOnly({ children }) {
 
 function Shell({ children }) {
   const location = useLocation();
+  const [navOpen, setNavOpen] = useState(false);
   return (
     <div className="min-h-screen">
-      <Sidebar />
+      <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
       <div className="xl:pl-[260px]">
-        <Topbar title={titles[location.pathname] || "Aegis AI"} />
+        <Topbar title={titles[location.pathname] || "Aegis AI"} onMenuClick={() => setNavOpen((v) => !v)} />
         <main className="mx-auto max-w-[1600px] px-4 py-6 md:px-6">{children}</main>
       </div>
     </div>
   );
+}
+
+function HomeRoute() {
+  const { isAuthenticated, loading } = useAuth();
+  if (loading) return <div className="flex min-h-screen items-center justify-center text-aegis-muted">Loading Aegis session...</div>;
+  if (!isAuthenticated) return <Landing />;
+  return <Shell><Dashboard /></Shell>;
 }
 
 export default function App() {
@@ -50,7 +60,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
       <Route path="/signup" element={<PublicOnly><Signup /></PublicOnly>} />
-      <Route path="/" element={<Protected><Shell><Dashboard /></Shell></Protected>} />
+      <Route path="/" element={<HomeRoute />} />
       <Route path="/pipelines" element={<Protected><Shell><Pipelines /></Shell></Protected>} />
       <Route path="/agents" element={<Protected><Shell><Agents /></Shell></Protected>} />
       <Route path="/chat" element={<Protected><Shell><Chat /></Shell></Protected>} />

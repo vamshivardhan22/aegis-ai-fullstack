@@ -127,7 +127,7 @@ export default function Pipelines() {
                       <td className="px-5 py-4 font-mono text-aegis-blue">{pipeline.id.slice(0, 8)}</td>
                       <td className="px-5 py-4 font-semibold text-white">{pipeline.name}</td>
                       <td className="px-5 py-4 text-aegis-muted">{pipeline.dataset}</td>
-                      <td className="px-5 py-4"><span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold capitalize", badgeTone[pipeline.status] || "bg-aegis-bg text-aegis-muted")}>{pipeline.status.replace("_", " ")}</span></td>
+                      <td className="px-5 py-4"><span className={cn("inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold capitalize", badgeTone[pipeline.status] || "bg-aegis-bg text-aegis-muted")}>{pipeline.status.replace("_", " ")}</span></td>
                       <td className="px-5 py-4"><div className="h-2 w-32 rounded-full bg-aegis-bg"><div className="h-2 rounded-full bg-aegis-blue" style={{ width: `${pipeline.progress}%` }} /></div><span className="mt-1 block text-xs text-aegis-muted">{pipeline.progress}%</span></td>
                       <td className="px-5 py-4 text-aegis-muted">{pipeline.started}</td>
                       <td className="px-5 py-4">

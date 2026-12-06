@@ -18,8 +18,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.agents.safe_transform import apply_transformation_plan
 from src.config import get_settings
 from src.core.logging import configure_logging
-from src.database.models import Dataset, Lineage, Pipeline, PipelineStatus
-from src.database.repository import AuditLogRepository, DatasetRepository, LineageRepository, PipelineRepository
+from src.database.models import Alert, AlertSeverity, Dataset, Lineage, Metric, Pipeline, PipelineStatus
+from src.database.repository import (
+    AlertRepository,
+    AuditLogRepository,
+    DatasetRepository,
+    LineageRepository,
+    MetricRepository,
+    PipelineRepository,
+)
 from src.database.session import AsyncSessionLocal
 from src.storage import get_storage
 
@@ -251,6 +258,18 @@ async def _profile_node(state: CSVWorkflowState) -> CSVWorkflowState:
             "checkpoint_data": dict(state),
             "error_message": None,
         })
+        await MetricRepository(session).create(Metric(
+            pipeline_id=pipeline.id,
+            metric_name="quality_score",
+            metric_value=float(profile["quality_score"]),
+            labels_json={"dataset_id": dataset.id, "stage": "profile"},
+        ))
+        await MetricRepository(session).create(Metric(
+            pipeline_id=pipeline.id,
+            metric_name="row_count",
+            metric_value=float(profile["row_count"]),
+            labels_json={"dataset_id": dataset.id, "stage": "profile"},
+        ))
         await _audit(session, pipeline, state.get("actor_id"), "PIPELINE_STAGE_COMPLETED", {"stage": "profile", "profile": profile})
     return state
 
@@ -320,6 +339,15 @@ async def _approval_node(state: CSVWorkflowState) -> CSVWorkflowState:
             "pii_columns": list(state.get("pii_columns", {})),
             "candidate_artifact": state.get("candidate_artifact"),
         })
+        if state.get("pii_columns"):
+            await AlertRepository(session).create(Alert(
+                pipeline_id=pipeline.id,
+                metric_name="pii_columns_detected",
+                threshold=0.0,
+                actual_value=float(len(state.get("pii_columns", {}))),
+                severity=AlertSeverity.HIGH,
+                message=f"Sensitive columns masked ({', '.join(state.get('pii_columns', {}))}); awaiting approval.",
+            ))
     state["stage"] = "awaiting_approval"
     return state
 

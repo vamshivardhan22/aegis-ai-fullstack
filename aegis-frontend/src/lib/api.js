@@ -1,8 +1,26 @@
 import axios from "axios";
 
-export const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+function resolveApiUrl() {
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  if (typeof window !== "undefined") {
+    const { protocol, hostname, port } = window.location;
+    const codespaceMatch = hostname.match(/^(.*)-(\d+)\.app\.github\.dev$/);
+    if (codespaceMatch) {
+      return `${protocol}//${codespaceMatch[1]}-8000.app.github.dev`;
+    }
+    if (import.meta.env.DEV && (hostname === "127.0.0.1" || hostname === "localhost")) {
+      return `http://${hostname}:8000`;
+    }
+    if (!import.meta.env.DEV || (port && !["5173", "5174", "5175"].includes(port))) {
+      return "/api";
+    }
+  }
+  return "/api";
+}
 
-const api = axios.create({ baseURL: API_URL, timeout: 10000 });
+export const API_URL = resolveApiUrl();
+
+const api = axios.create({ baseURL: API_URL, timeout: 15000 });
 
 export async function listPipelines() {
   const { data } = await api.get("/pipelines/");
@@ -47,6 +65,54 @@ export async function downloadModel(modelId) {
     timeout: 60000
   });
   return response.data;
+}
+
+export async function listModels() {
+  const { data } = await api.get("/models/");
+  return data.models || [];
+}
+
+export async function promoteModel(modelId) {
+  const { data } = await api.post(`/models/${encodeURIComponent(modelId)}/promote`);
+  return data;
+}
+
+export async function downloadDeploymentPackage(modelId) {
+  const response = await api.get(`/models/${encodeURIComponent(modelId)}/deployment-package`, {
+    responseType: "blob",
+    timeout: 60000
+  });
+  return response.data;
+}
+
+export async function getDashboardSummary() {
+  const { data } = await api.get("/observability/dashboard");
+  return data;
+}
+
+export async function getMonitoringSummary() {
+  const { data } = await api.get("/observability/monitoring");
+  return data;
+}
+
+export async function acknowledgeAlert(alertId) {
+  const { data } = await api.post(`/observability/alerts/${encodeURIComponent(alertId)}/ack`);
+  return data;
+}
+
+export async function getDatasetLineage(datasetId) {
+  const { data } = await api.get(`/lineage/datasets/${encodeURIComponent(datasetId)}`);
+  return data;
+}
+
+export async function getLineageImpact(datasetId) {
+  const { data } = await api.get(`/lineage/impact/${encodeURIComponent(datasetId)}`);
+  return data;
+}
+
+export async function executeAgentAction(type, context = {}) {
+  const { data } = await api.post(`/agents/${encodeURIComponent(type)}/execute`, context, { timeout: 120000 });
+  return data;
 }
 
 export async function registerAccount({ email, password, full_name, role }) {

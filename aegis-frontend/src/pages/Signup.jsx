@@ -26,7 +26,7 @@ function errorMessage(error) {
 }
 
 export default function Signup() {
-  const [values, setValues] = useState({ full_name: "", email: "", password: "", confirmPassword: "", role: "viewer" });
+  const [values, setValues] = useState({ full_name: "", email: "", password: "", confirmPassword: "", role: "data_engineer" });
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);

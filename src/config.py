@@ -1,7 +1,7 @@
 """Application configuration for Aegis AI."""
 
 from functools import lru_cache
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -31,15 +31,17 @@ class Settings(BaseSettings):
     AEGIS_REDIS_URL: str = "redis://localhost:6379/0"
     AEGIS_MLFLOW_TRACKING_URI: str = "http://localhost:5000"
     AEGIS_MLFLOW_EXPERIMENT_NAME: str = "aegis-default"
-    AEGIS_LLM_PROVIDER: Literal["openai", "anthropic", "google"] = "openai"
-    AEGIS_LLM_MODEL: str = "gpt-4o-mini"
+    AEGIS_LLM_PROVIDER: Literal["local", "ollama", "openai", "anthropic", "google"] = "local"
+    AEGIS_LLM_MODEL: str = "aegis-deterministic"
     AEGIS_LLM_TEMPERATURE: float = 0.2
     AEGIS_LLM_TIMEOUT: int = 120
+    AEGIS_OLLAMA_URL: str = "http://localhost:11434"
+    AEGIS_OLLAMA_MODEL: str = "llama3.2"
     AEGIS_OPENAI_API_KEY: Optional[str] = None
     AEGIS_ANTHROPIC_API_KEY: Optional[str] = None
     AEGIS_GOOGLE_API_KEY: Optional[str] = None
-    AEGIS_EMBEDDING_PROVIDER: Literal["openai"] = "openai"
-    AEGIS_EMBEDDING_MODEL: str = "text-embedding-3-small"
+    AEGIS_EMBEDDING_PROVIDER: Literal["local", "ollama", "openai"] = "local"
+    AEGIS_EMBEDDING_MODEL: str = "local-hash-768"
     AEGIS_QDRANT_URL: str = "http://localhost:6333"
     AEGIS_QDRANT_API_KEY: Optional[str] = None
     AEGIS_QDRANT_COLLECTION: str = "aegis-knowledge"
@@ -58,6 +60,19 @@ class Settings(BaseSettings):
     AEGIS_MAX_RETRIES: int = 3
     AEGIS_RETRY_DELAY_SECONDS: int = 5
     AEGIS_HUMAN_APPROVAL_RISK_THRESHOLD: float = 0.7
+
+    @model_validator(mode="before")
+    @classmethod
+    def align_production_defaults(cls, data: Any) -> Any:
+        """Align OpenAI embedding defaults when production explicitly selects OpenAI LLM."""
+        if isinstance(data, dict) and data.get("AEGIS_ENV") == "production":
+            if data.get("AEGIS_LLM_PROVIDER") == "openai" and "AEGIS_EMBEDDING_PROVIDER" not in data:
+                data = {
+                    **data,
+                    "AEGIS_EMBEDDING_PROVIDER": "openai",
+                    "AEGIS_EMBEDDING_MODEL": data.get("AEGIS_EMBEDDING_MODEL", "text-embedding-3-small"),
+                }
+        return data
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":
@@ -84,16 +99,24 @@ class Settings(BaseSettings):
             or self.AEGIS_MINIO_SECRET_KEY.lower().startswith(("replace", "your_", "minioadmin"))
         ):
             problems.append("Default or placeholder MinIO credentials are forbidden in production")
-        provider_key = {
-            "openai": self.AEGIS_OPENAI_API_KEY,
-            "anthropic": self.AEGIS_ANTHROPIC_API_KEY,
-            "google": self.AEGIS_GOOGLE_API_KEY,
-        }.get(self.AEGIS_LLM_PROVIDER)
-        if not provider_key or provider_key.lower().startswith(("replace", "your_", "changeme")):
-            problems.append(f"A real API key is required for configured LLM provider: {self.AEGIS_LLM_PROVIDER}")
+        if self.AEGIS_LLM_PROVIDER == "local":
+            problems.append("AEGIS_LLM_PROVIDER cannot be 'local' in production; configure ollama or a cloud LLM provider")
+        elif self.AEGIS_LLM_PROVIDER == "ollama":
+            if not self.AEGIS_OLLAMA_URL or "localhost" in self.AEGIS_OLLAMA_URL or "127.0.0.1" in self.AEGIS_OLLAMA_URL:
+                problems.append("AEGIS_OLLAMA_URL must point to a non-localhost Ollama service in production")
+        else:
+            provider_key = {
+                "openai": self.AEGIS_OPENAI_API_KEY,
+                "anthropic": self.AEGIS_ANTHROPIC_API_KEY,
+                "google": self.AEGIS_GOOGLE_API_KEY,
+            }.get(self.AEGIS_LLM_PROVIDER)
+            if not provider_key or provider_key.lower().startswith(("replace", "your_", "changeme")):
+                problems.append(f"A real API key is required for configured LLM provider: {self.AEGIS_LLM_PROVIDER}")
         if "aegis_secret" in self.AEGIS_DB_URL.lower():
             problems.append("Default database password must be replaced in production")
-        if self.AEGIS_EMBEDDING_PROVIDER == "openai" and (not self.AEGIS_OPENAI_API_KEY or self.AEGIS_OPENAI_API_KEY.lower().startswith(("replace", "your_", "changeme"))):
+        if self.AEGIS_EMBEDDING_PROVIDER == "local":
+            problems.append("AEGIS_EMBEDDING_PROVIDER cannot be 'local' in production; configure ollama or openai embeddings")
+        elif self.AEGIS_EMBEDDING_PROVIDER == "openai" and (not self.AEGIS_OPENAI_API_KEY or self.AEGIS_OPENAI_API_KEY.lower().startswith(("replace", "your_", "changeme"))):
             problems.append("AEGIS_OPENAI_API_KEY is required for the configured embedding provider")
         if self.AEGIS_CORS_ORIGIN_REGEX:
             problems.append("AEGIS_CORS_ORIGIN_REGEX must be unset in production")

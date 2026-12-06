@@ -24,11 +24,17 @@ class ExplainAgent(BaseAgent):
         try:
             model = self._load_model(await self.storage.read(context["model_artifact_path"]))
             sample = pd.read_csv(io.BytesIO(await self.storage.read(context["sample_data_path"])))
+            feature_columns = context.get("feature_columns")
+            if isinstance(feature_columns, list) and feature_columns:
+                available = [col for col in feature_columns if col in sample.columns]
+                if available:
+                    sample = sample.loc[:, available]
+            sample = sample.head(50)
             top_features: list[dict[str, Any]]
             shap_shape: tuple[int, ...]
             shap_failed = False
             try:
-                values = self._calculate_shap_values(model, sample)
+                values, feature_names = self._calculate_shap_values(model, sample)
                 shap_array = self._to_2d_array(values)
                 shap_shape = tuple(int(part) for part in shap_array.shape)
                 importances = np.abs(shap_array).mean(axis=0)
@@ -36,7 +42,7 @@ class ExplainAgent(BaseAgent):
                 ranked = np.argsort(importances)[::-1][:5]
                 top_features = [
                     {
-                        "name": str(sample.columns[index]),
+                        "name": feature_names[index] if index < len(feature_names) else f"feature_{index}",
                         "importance": float(importances[index]),
                         "direction": "positive" if directions[index] >= 0 else "negative",
                     }
@@ -88,16 +94,34 @@ class ExplainAgent(BaseAgent):
             logger.error("explain_agent_failed", error=str(exc))
             return {"explain_failed": True, "error": "Unable to generate model explanation."}
 
-    def _calculate_shap_values(self, model: Any, sample: pd.DataFrame) -> Any:
-        """Calculate SHAP values with a model-appropriate explainer."""
+    def _calculate_shap_values(self, model: Any, sample: pd.DataFrame) -> tuple[Any, list[str]]:
+        """Calculate SHAP values and matching transformed feature names."""
 
         import shap
 
         tree_markers = ("forest", "tree", "xgb", "lgbm", "catboost", "gradientboosting")
+        if hasattr(model, "named_steps") and "model" in model.named_steps:
+            estimator = model.named_steps["model"]
+            preprocessor = model.named_steps.get("preprocessor")
+            transformed = preprocessor.transform(sample) if preprocessor is not None else sample
+            if hasattr(transformed, "toarray"):
+                transformed = transformed.toarray()
+            if preprocessor is not None and hasattr(preprocessor, "get_feature_names_out"):
+                raw_names = list(preprocessor.get_feature_names_out())
+                feature_names = [str(name).split("__", 1)[-1] for name in raw_names]
+            else:
+                feature_names = [str(col) for col in sample.columns]
+            est_name = type(estimator).__name__.lower()
+            if any(marker in est_name for marker in tree_markers):
+                values = shap.TreeExplainer(estimator).shap_values(transformed)
+            else:
+                values = shap.Explainer(estimator, transformed)(transformed).values
+            return values, feature_names
+
         model_name = type(model).__name__.lower()
         explainer = shap.TreeExplainer(model) if any(marker in model_name for marker in tree_markers) else shap.Explainer(model, sample)
         values = explainer(sample)
-        return getattr(values, "values", values)
+        return getattr(values, "values", values), [str(col) for col in sample.columns]
 
     def _load_model(self, data: bytes) -> Any:
         """Load model bytes with joblib when installed, otherwise pickle."""
@@ -112,6 +136,10 @@ class ExplainAgent(BaseAgent):
     def _to_2d_array(self, values: Any) -> np.ndarray:
         """Normalize SHAP output to rows by features."""
 
+        if isinstance(values, list):
+            arrays = [np.asarray(item) for item in values]
+            array = np.mean(np.abs(np.stack(arrays, axis=-1)), axis=-1)
+            return array.reshape((array.shape[0], -1))
         array = np.asarray(values)
         if array.ndim == 3:
             array = np.mean(array, axis=2)

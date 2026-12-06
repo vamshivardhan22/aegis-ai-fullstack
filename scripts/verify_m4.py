@@ -284,8 +284,20 @@ async def test_chat_api() -> None:
     """Verify authenticated chat."""
 
     await reset_database()
-    _, token = await seed_user("chat-viewer@example.com", UserRole.VIEWER)
-    await seed_project_dataset("dataset_x", quality_score=0.77)
+    owner, token = await seed_user("chat-viewer@example.com", UserRole.VIEWER)
+    async with AsyncSessionLocal() as session:
+        project = await ProjectRepository(session).create(
+            Project(name="chat-proj", description="Chat scope", owner_id=owner.id, config={})
+        )
+        await DatasetRepository(session).create(
+            Dataset(
+                project_id=project.id,
+                name="dataset_x",
+                source_type="csv",
+                bronze_path="bronze/dataset_x.csv",
+                quality_score=0.77,
+            )
+        )
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         response = await client.post(
@@ -304,7 +316,7 @@ async def test_qdrant_service() -> None:
     await store.ensure_collection()
     assert await store.collection_exists()
     vector = [0.2] * VECTOR_SIZE
-    await store.upsert("m4-qdrant", vector, {"document_id": "m4-qdrant"})
+    await store.upsert("m4-qdrant", vector, {"document_id": "m4-qdrant", "visibility": "public"})
     assert await store.search(vector, limit=1)
 
 
@@ -332,7 +344,7 @@ async def test_rbac() -> None:
 
     await reset_database()
     admin, admin_token = await seed_user("admin@example.com", UserRole.ADMIN)
-    _, engineer_token = await seed_user("engineer@example.com", UserRole.DATA_ENGINEER)
+    engineer, engineer_token = await seed_user("engineer@example.com", UserRole.DATA_ENGINEER)
     _, analyst_token = await seed_user("analyst@example.com", UserRole.ANALYST)
     _, viewer_token = await seed_user("viewer2@example.com", UserRole.VIEWER)
     storage = get_storage()
@@ -341,8 +353,11 @@ async def test_rbac() -> None:
         pd.DataFrame({"email": ["a@example.com"], "phone": ["555-123-4567"], "name": ["Ada Lovelace"]}).to_csv(index=False).encode(),
         "text/csv",
     )
-    _, project, dataset = await seed_project_dataset("rbac_orders")
     async with AsyncSessionLocal() as session:
+        project = await ProjectRepository(session).create(Project(name="rbac-proj", description="RBAC", owner_id=engineer.id, config={}))
+        dataset = await DatasetRepository(session).create(
+            Dataset(project_id=project.id, name="rbac_orders", source_type="csv", bronze_path="m4/pii.csv", quality_score=0.92)
+        )
         pipeline = await PipelineRepository(session).create(
             Pipeline(project_id=project.id, dataset_id=dataset.id, name="rbac", status=PipelineStatus.APPROVAL_REQUIRED)
         )
@@ -437,8 +452,11 @@ async def test_audit_logging() -> None:
     user, token = await seed_user("audit-admin@example.com", UserRole.ADMIN)
     storage = get_storage()
     await storage.write("m4/audit-pii.csv", pd.DataFrame({"email": ["audit@example.com"]}).to_csv(index=False).encode(), "text/csv")
-    _, project, dataset = await seed_project_dataset("audit_dataset")
     async with AsyncSessionLocal() as session:
+        project = await ProjectRepository(session).create(Project(name="audit-proj", description="Audit", owner_id=user.id, config={}))
+        dataset = await DatasetRepository(session).create(
+            Dataset(project_id=project.id, name="audit_dataset", source_type="csv", bronze_path="m4/audit-pii.csv", quality_score=0.95)
+        )
         await AuditLogRepository(session).log_action(
             action="DATASET_CREATED",
             resource_type="dataset",
@@ -449,25 +467,24 @@ async def test_audit_logging() -> None:
             rationale="Verifier dataset creation",
             confidence=1.0,
         )
-        pipeline = await PipelineRepository(session).create(
-            Pipeline(project_id=project.id, dataset_id=dataset.id, name="audit", status=PipelineStatus.APPROVAL_REQUIRED)
-        )
     headers = {"Authorization": f"Bearer {token}"}
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         await client.post("/auth/login", data={"username": user.email, "password": "SecurePass123"})
         await client.post("/agents/pii/execute", headers=headers, json={"dataset_id": dataset.id, "data_sample_path": "m4/audit-pii.csv"})
-        await client.post(f"/approvals/{pipeline.id}/approve", headers=headers, json={"decision": "approve", "rationale": "audit ok"})
+        started = await client.post("/pipelines/", headers=headers, json={"dataset_id": dataset.id})
+        pipeline_id = started.json()["pipeline"]["id"]
+        await client.post(f"/approvals/{pipeline_id}/approve", headers=headers, json={"decision": "approve", "rationale": "audit ok"})
     async with AsyncSessionLocal() as session:
         logs = (
             await session.execute(
                 select(AuditLog).where(
-                    AuditLog.action.in_(["USER_LOGIN", "PII_SCAN_COMPLETE", "HUMAN_DECISION", "DATASET_CREATED"])
+                    AuditLog.action.in_(["USER_LOGIN", "PII_SCAN_COMPLETE", "HUMAN_APPROVAL_GRANTED", "DATASET_CREATED"])
                 )
             )
         ).scalars().all()
     actions = {log.action for log in logs}
-    assert {"USER_LOGIN", "PII_SCAN_COMPLETE", "HUMAN_DECISION", "DATASET_CREATED"}.issubset(actions)
+    assert {"USER_LOGIN", "PII_SCAN_COMPLETE", "HUMAN_APPROVAL_GRANTED", "DATASET_CREATED"}.issubset(actions)
     assert all(log.user_id and log.action and log.resource_type and log.resource_id and log.created_at for log in logs)
     assert all(log.before_json is not None and log.after_json is not None for log in logs)
 

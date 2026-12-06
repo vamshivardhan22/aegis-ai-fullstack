@@ -2,7 +2,7 @@
 
 import io
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import numpy as np
@@ -60,7 +60,8 @@ class DriftAgent(BaseAgent):
                 "categorical_scores": categorical_scores,
                 **report,
             }
-            key = f"drift/{context['model_id']}/{datetime.utcnow().isoformat()}.json"
+            timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+            key = f"drift/{context['model_id']}/{timestamp}.json"
             await self.store_artifact(key, json.dumps(artifact, indent=2).encode(), "application/json")
             await self.log_decision("DRIFT_CHECK", f"Drift severity: {report['severity']}", 0.8)
             return {**report, "psi_scores": psi_scores, "report_path": key}

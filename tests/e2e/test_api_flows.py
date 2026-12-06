@@ -293,3 +293,102 @@ async def test_cleaning_and_feature_agents_create_lineage_linked_datasets(client
     assert features.status_code == 200, features.text
     assert features.json()["output_path"].startswith("gold/")
     assert features.json()["lineage_recorded"] is True
+
+
+@pytest.mark.asyncio
+async def test_zero_cost_full_agentic_mlops_and_observability_flow(client: AsyncClient) -> None:
+    """Exercise zero-cost explain, promote, deploy ZIP, drift, analytics, and live dashboard/monitoring."""
+    token = await _token(client, role="data_engineer")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    rows = ["id,segment,age,spend,customer_email"]
+    for index in range(30):
+        segment = "high" if index % 2 else "low"
+        rows.append(f"{index},{segment},{22 + index},{50 + index * 10},user{index}@example.com")
+    uploaded = await client.post(
+        "/datasets/",
+        headers=headers,
+        json={"name": "zero_cost_customers", "content": "\n".join(rows) + "\n", "source_type": "csv"},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    dataset_id = uploaded.json()["id"]
+
+    # Governed pipeline pauses on PII, records metrics/alert, and publishes on approval
+    started = await client.post("/pipelines/", headers=headers, json={"dataset_id": dataset_id})
+    assert started.status_code == 200, started.text
+    pipeline_id = started.json()["pipeline"]["id"]
+    assert started.json()["pipeline"]["status"] == PipelineStatus.APPROVAL_REQUIRED.value
+
+    approved = await client.post(
+        f"/approvals/{pipeline_id}/approve",
+        headers=headers,
+        json={"decision": "approve", "rationale": "Approved masked silver output."},
+    )
+    assert approved.status_code == 200, approved.text
+    silver_id = approved.json()["execution"]["output_dataset_id"]
+
+    # Train ML model on approved Silver dataset, explain with SHAP, promote, and download deploy ZIP
+    trained = await client.post(
+        "/agents/ml/execute",
+        headers=headers,
+        json={"dataset_id": silver_id, "target_column": "segment", "task": "classification"},
+    )
+    assert trained.status_code == 200, trained.text
+    model_id = trained.json()["model_id"]
+
+    explained = await client.post("/agents/explain/execute", headers=headers, json={"model_id": model_id})
+    assert explained.status_code == 200, explained.text
+    assert len(explained.json()["top_features"]) > 0
+
+    promoted = await client.post(f"/models/{model_id}/promote", headers=headers)
+    assert promoted.status_code == 200, promoted.text
+    assert promoted.json()["is_active"] is True
+
+    package = await client.get(f"/models/{model_id}/deployment-package", headers=headers)
+    assert package.status_code == 200, package.text
+    assert package.headers["content-type"] == "application/zip"
+    assert len(package.content) > 200
+
+    # Drift & Analytics zero-cost agents
+    drift = await client.post(
+        "/agents/drift/execute",
+        headers=headers,
+        json={"model_id": model_id, "dataset_id": silver_id},
+    )
+    assert drift.status_code == 200, drift.text
+    assert "psi_scores" in drift.json()
+
+    analytics = await client.post(
+        "/agents/analytics/execute",
+        headers=headers,
+        json={"dataset_id": silver_id, "question": "count rows by segment"},
+    )
+    assert analytics.status_code == 200, analytics.text
+    assert analytics.json()["row_count"] >= 1
+
+    # Observability dashboard, monitoring, alert ack, and rich agent list
+    agents_list = await client.get("/agents/", headers=headers)
+    assert agents_list.status_code == 200
+    assert any(item["type"] == "analytics" for item in agents_list.json()["agents"])
+
+    dashboard = await client.get("/observability/dashboard", headers=headers)
+    assert dashboard.status_code == 200, dashboard.text
+    assert dashboard.json()["counts"]["completed_pipelines"] >= 1
+    assert dashboard.json()["counts"]["models"] >= 1
+
+    monitoring = await client.get("/observability/monitoring", headers=headers)
+    assert monitoring.status_code == 200, monitoring.text
+    alerts = monitoring.json()["alerts"]
+    assert len(alerts) >= 1
+    ack = await client.post(f"/observability/alerts/{alerts[0]['id']}/ack", headers=headers)
+    assert ack.status_code == 200
+    assert ack.json()["acknowledged"] is True
+
+    # Single-URL /api prefix and SPA browser route support
+    api_health = await client.get("/api/health")
+    assert api_health.status_code == 200
+    api_dash = await client.get("/api/observability/dashboard", headers=headers)
+    assert api_dash.status_code == 200
+    spa_page = await client.get("/pipelines", headers={"Accept": "text/html"})
+    assert spa_page.status_code == 200
+    assert "text/html" in spa_page.headers["content-type"]

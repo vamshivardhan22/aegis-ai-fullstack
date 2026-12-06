@@ -71,4 +71,22 @@ For performance issues, start with database connection pool pressure, storage la
 
 ## LLM provider and cost notes
 
-`AEGIS_LLM_PROVIDER` selects OpenAI, Anthropic, or Google through LangChain integrations. Set the matching API key in `.env` or a secret manager. Embeddings currently use the configured OpenAI embedding model at 768 dimensions for the Qdrant collection. API provider pricing and free-tier quotas can change; zero license cost does not guarantee zero inference or embedding charges. If the requirement is zero recurring spend, disable hosted LLM features or choose a provider/account with a confirmed free quota and monitor usage.
+By default (`AEGIS_LLM_PROVIDER=local`, `AEGIS_EMBEDDING_PROVIDER=local`), Aegis DataOps runs at **$0 recurring cost** with deterministic rule-based planners, scikit-learn/SHAP engines, SQLite, local artifact storage, and a 768-dimensional semantic-hash vector index.
+
+Optionally, you can switch `AEGIS_LLM_PROVIDER=ollama` (with `AEGIS_OLLAMA_URL=http://localhost:11434`) for free local LLM inference, or configure `openai`, `anthropic`, or `google` via LangChain when cloud keys are supplied.
+
+## Zero-Cost Public Web Hosting (Single-URL Full-Stack)
+
+The `Dockerfile` builds both the React frontend (`aegis-frontend/dist`) and FastAPI backend into one unified web application served from a single URL (API mounted at `/api/*`, React SPA served on browser routes):
+
+1. **Single-URL Local Run:**
+   ```bash
+   python scripts/run_zero_cost.py --single-url
+   # Open http://127.0.0.1:8000
+   ```
+2. **Render.com Free Web Service (1-Click Blueprint):**
+   - Connect your GitHub repository on Render and choose **Blueprint** using `render.yaml` (free tier, `$0`).
+3. **Hugging Face Spaces (Free Docker Space):**
+   - Create a Docker Space pointing to this repo and set `PORT=7860` (or `app_port: 8000` in Space metadata).
+4. **GitHub Codespaces:**
+   - Run `python scripts/run_zero_cost.py --single-url` and set port `8000` to **Public**.
